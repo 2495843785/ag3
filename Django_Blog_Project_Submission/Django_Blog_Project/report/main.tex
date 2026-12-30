@@ -1,0 +1,121 @@
+% 基于课程提供的 SZU Experiment Report Template 修改
+\documentclass[a4paper,12pt]{article}
+\usepackage{fontspec}
+\usepackage{xeCJK}
+\setCJKmainfont{Noto Serif CJK SC}
+\setCJKsansfont{Noto Sans CJK SC}
+\usepackage[left=0.78in,right=0.78in,top=0.72in,bottom=0.72in]{geometry}
+\usepackage{longtable,booktabs,array,graphicx,fancyhdr,tikz,float,enumitem,hyperref,xcolor,listings}
+\usetikzlibrary{arrows.meta,positioning,calc}
+\setlength{\parindent}{2em}
+\setlength{\parskip}{2pt}
+\setlist{nosep,leftmargin=2.2em}
+\renewcommand{\arraystretch}{1.12}
+\pagestyle{fancy}\fancyhf{}\fancyhead[L]{深圳大学实验报告}\fancyhead[R]{Python 程序设计}\fancyfoot[C]{\thepage}
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue}
+\lstset{basicstyle=\ttfamily\small,breaklines=true,frame=single,columns=fullflexible}
+\begin{document}
+\begin{titlepage}
+\thispagestyle{empty}\centering\vspace*{1.5cm}
+{\Huge\bfseries 深\ 圳\ 大\ 学\ 实\ 验\ 报\ 告}\par\vspace{1.4cm}
+{\Large\bfseries 课程名称\quad\underline{\makebox[8cm][c]{Python 程序设计}}}\par\vspace{0.55cm}
+{\Large\bfseries 项目名称\quad\underline{\makebox[8cm][c]{Django 博客系统与用户权限控制}}}\par\vspace{0.55cm}
+{\Large\bfseries 学\ 院\quad\underline{\makebox[8cm][c]{人工智能学院}}}\par\vspace{0.55cm}
+{\Large\bfseries 专\ 业\quad\underline{\makebox[8cm][c]{请填写}}}\par\vspace{0.55cm}
+{\Large\bfseries 指导教师\quad\underline{\makebox[8cm][c]{舒婷}}}\par\vspace{0.55cm}
+{\Large\bfseries 报告人\quad\underline{\makebox[3cm][c]{请填写}}\quad 学号\quad\underline{\makebox[3cm][c]{请填写}}}\par\vspace{0.55cm}
+{\Large\bfseries 实验时间\quad\underline{\makebox[8cm][c]{请填写}}}\par\vspace{0.55cm}
+{\Large\bfseries 提交时间\quad\underline{\makebox[8cm][c]{请填写}}}\vfill
+{\Large\bfseries 教务处制}\vspace*{1cm}
+\end{titlepage}
+
+\section{实验目的与任务分析}
+本实验围绕课程作业 19-1（Blog）和 19-5（Protected Blog），使用 Django 实现一个可公开阅读、需登录后才能发布内容、并依据文章所有权限制修改操作的博客网站。实验目标包括：理解 Django 项目与应用的组织方式；掌握模型、迁移、ORM 查询和 Admin 后台；使用 URL、视图、模板和表单完成请求处理；使用 Django 内置认证系统管理用户会话；在服务端实施对象级权限检查；通过自动化测试验证关键访问规则。
+
+根据题目要求，系统必须建立名为 Blog 的项目和 blogs 应用，定义 BlogPost 模型及 title、text、\texttt{date\_added} 字段；通过 Admin 创建并录入多篇文章；首页按时间顺序显示所有文章；提供新建和编辑表单。扩展任务进一步要求每篇文章关联具体用户，文章内容对所有访客公开，但新增与编辑操作只允许注册用户执行，且编辑者必须是文章作者本人。本实现额外提供作者删除本人文章、注册、登录及后台搜索筛选功能，以形成完整的基本使用流程。
+
+\section{总体方案与系统结构}
+系统采用 Django 的 MVT（Model--View--Template）组织方式。浏览器发出 HTTP 请求后，根路由将请求分发至 blogs 应用；视图负责查询数据、检查身份与权限并选择模板；模型通过 Django ORM 访问 SQLite；模板渲染 HTML，CSS 负责页面布局。用户认证使用 Django 内置 User 模型、认证视图、Session 和中间件，不自行保存明文密码。
+
+\begin{figure}[H]\centering
+\begin{tikzpicture}[node distance=0.65cm and 0.8cm,>=Latex,
+box/.style={draw,rounded corners,align=center,minimum width=2.6cm,minimum height=0.75cm,font=\small}]
+\node[box] (browser) {浏览器（访客/登录用户）};
+\node[box,below=of browser] (url) {URL 路由\texttt{blog\_project} / \texttt{blogs}};
+\node[box,below left=0.8cm and 0.25cm of url] (view) {视图 Views：认证、表单、权限检查};
+\node[box,below right=0.8cm and 0.25cm of url] (template) {模板 Templates：HTML 页面};
+\node[box,below=1.0cm of view] (model) {模型与 ORM：BlogPost / User};
+\node[box,below=1.0cm of model] (db) {SQLite 数据库};
+\draw[->] (browser)--(url);\draw[->] (url)--(view);\draw[->] (url)--(template);
+\draw[->] (view)--(model);\draw[->] (model)--(db);\draw[->] (view.east)--(template.west);
+\draw[->] (template.north) |- (browser.east);
+\end{tikzpicture}
+\caption{Django 博客系统的请求处理与数据访问结构}\label{fig:architecture}
+\end{figure}
+
+主要模块及职责如下：\begin{enumerate}
+\item 项目配置模块：注册 admin、auth、sessions、messages、staticfiles 与 blogs 应用，配置 SQLite、中文语言及时区、模板目录和中间件。
+\item 数据模型模块：BlogPost 保存标题、正文、创建时间及作者；作者与 Django 用户为多对一关系，删除用户时其文章按外键级联删除。
+\item 业务视图模块：首页和详情页公开；创建、编辑、删除视图要求登录；编辑和删除视图在读取对象时同时匹配文章主键与当前用户。
+\item 表单与页面模块：ModelForm 只暴露 title、text 字段；模板负责首页列表、详情、编辑表单、删除确认、注册和登录页面。
+\item 管理与测试模块：Admin 提供列表、搜索和筛选；TestCase 覆盖公开访问、登录要求、文章创建归属、作者编辑权限及注册流程。
+\end{enumerate}
+
+\section{关键实现与代码说明}
+\subsection{数据模型与迁移}
+BlogPost 定义于 \texttt{blogs/models.py}。\texttt{title} 为最长 200 字符的 CharField，\texttt{text} 为 TextField，\texttt{date\_added} 为设置 \texttt{auto\_now\_add=True} 的 DateTimeField，在首次保存时自动记录时间。\texttt{author} 是指向 \texttt{settings.AUTH\_USER\_MODEL} 的 ForeignKey，避免将用户模型写死。Meta 中设置 \texttt{ordering=['-date\_added','-pk']}，确保首页按创建时间倒序排列；同一时间戳时再以主键作为稳定排序条件。初始迁移文件位于 \texttt{blogs/migrations/0001\_initial.py}。
+
+\subsection{表单、视图与权限控制}
+\texttt{BlogPostForm} 使用 ModelForm 绑定 BlogPost，只允许用户填写标题和正文，作者与创建时间不接受来自浏览器的表单输入。创建视图在表单验证成功后调用 \texttt{save(commit=False)}，并将 \texttt{post.author=request.user} 后保存，从服务端确定作者身份，防止客户端伪造作者字段。
+
+首页视图查询全部文章并通过 \texttt{select\_related('author')} 减少逐篇读取作者信息产生的额外查询；详情视图根据主键获取文章，因此未登录访客也可访问。创建视图使用 \texttt{login\_required} 限制匿名访问。编辑视图的核心检查为 \texttt{get\_object\_or\_404(BlogPost, pk=pk, author=request.user)}：若文章不存在或当前用户不是作者，均返回 404，随后才构造和处理表单。这一顺序确保未经授权的请求不会进入表单处理逻辑。删除视图使用相同的作者过滤条件，并只在 POST 请求时执行删除；确认页面通过 POST 表单提交，避免简单 GET 请求触发数据变更。
+
+\subsection{认证、后台与页面}
+注册使用 Django 的 UserCreationForm，利用框架内置的密码验证与哈希存储；注册成功后调用 login 建立会话。登录和退出路由包含 Django 自带的 \texttt{django.contrib.auth.urls}。Admin 将 BlogPost 注册，并配置标题、作者、创建时间列，以及时间和作者筛选、标题正文和用户名搜索；创建超级用户后即可在后台录入文章。页面模板继承 \texttt{base.html}，共享导航和消息提示；静态样式集中在 \texttt{static/blogs/style.css}。
+
+\section{运行步骤与功能验证方案}
+在 Python 3.10+ 环境中进入项目根目录，创建虚拟环境并安装依赖：
+\begin{lstlisting}
+python -m venv .venv
+# Windows: .venv\\Scripts\\activate
+# macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python manage.py migrate
+python manage.py createsuperuser
+python manage.py runserver
+\end{lstlisting}
+浏览器访问 \texttt{http://127.0.0.1:8000/}。使用超级用户登录 \texttt{/admin/}，在 Blog posts 中录入至少两篇短文章；再注册普通用户，分别验证访客、作者和非作者的操作权限。自动化测试命令为 \texttt{python manage.py test}。
+
+\begin{longtable}{p{0.06\linewidth}p{0.37\linewidth}p{0.38\linewidth}p{0.11\linewidth}}
+\toprule 编号 & 验证场景 & 操作与预期行为 & 当前证据状态\\\midrule
+T1 & 首页公开与排序 & 匿名访问首页；应返回 200，文章按新到旧展示 & 待本机执行\\
+T2 & 详情公开 & 匿名访问有效文章详情；应返回 200 并显示正文 & 待本机执行\\
+T3 & 匿名创建拦截 & 匿名访问新建页；应重定向至登录页 & 待本机执行\\
+T4 & 登录用户创建 & 用户提交标题和正文；应创建文章且作者为当前用户 & 待本机执行\\
+T5 & 作者编辑 & 作者提交修改；应保存新标题和正文 & 待本机执行\\
+T6 & 非作者越权 & 其他用户请求编辑或删除；应返回 404，原文章仍存在 & 待本机执行\\
+T7 & 用户注册 & 提交有效用户名及匹配密码；应创建账户并自动登录 & 待本机执行\\
+\bottomrule
+\end{longtable}
+
+以上七项对应 \texttt{blogs/tests.py} 中现有的七个测试方法。由于交付生成环境未安装 Django 依赖，尚未在该环境实际执行测试；表中明确标记为“待本机执行”，不将预期行为表述为已通过的运行结果。提交前应在本机运行测试，并保存终端输出、首页、文章详情、Admin 文章列表、登录后发布页面及非作者访问被拒绝等真实截图，作为结果证据。
+
+\section{结果分析、问题讨论与改进方向}
+从代码结构和测试设计可见，项目已覆盖题目规定的主要业务路径：公开读取与受保护写入分离；文章作者由服务端会话确定；对象级权限在服务端查询阶段实施；模型排序保证首页顺序；Django 自带认证、CSRF 中间件和表单验证降低了自行实现认证流程的风险。通过 Admin 可完成课程要求的文章录入，不需要另建管理页面。
+
+当前仍需完成提交者本机验证。首先，需安装 requirements.txt 指定的 Django 依赖并执行迁移和测试，确认运行环境、模板加载和路由行为正常。其次，应使用两个普通账户进行人工越权验证，确保非作者无法编辑或删除他人文章。再次，报告封面信息和 GitHub 仓库链接尚待提交者填写，真实运行截图也需补充。此类未完成事项属于交付前验证工作，不应以模拟截图或虚构测试结果代替。
+
+可进一步改进的方向包括：为文章列表增加分页；为表单增加更细致的输入提示与错误展示；为文章增加更新时间、摘要和分类；补充删除确认及权限测试；部署时将密钥移入环境变量、关闭 DEBUG、配置 ALLOWED\_HOSTS、HTTPS 和生产数据库。当前版本以满足课程指定功能为目标，未实现评论、点赞、图片上传、邮件验证和密码重置等非必需功能。
+
+\section{提交文件与复现说明}
+项目源码包括 \texttt{blog\_project/}、\texttt{blogs/}、\texttt{templates/}、\texttt{static/}、\texttt{manage.py} 和 \texttt{requirements.txt}；实验报告源文件为 \texttt{report/main.tex}，编译版为 \texttt{report/main.pdf}。仓库根目录 README 与 \texttt{docs/README.md} 内容保持一致，均说明相同的功能、运行步骤、测试范围、目录结构和提交注意事项。上传 GitHub 前应运行 \texttt{git status} 检查文件，不提交虚拟环境、SQLite 本地数据库、密钥或密码，并将仓库访问权限开放给课程助教和教师。
+
+\newpage
+\section*{指导教师批阅页}
+\vspace{0.8cm}\noindent\textbf{指导教师批阅意见：}\par\vspace{5.5cm}
+\noindent\textbf{成绩评定：}\par\vspace{1.8cm}
+\hfill\textbf{指导教师签字：}\quad\quad\quad\quad\quad\par\vspace{0.7cm}
+\hfill\textbf{年}\quad\quad\textbf{月}\quad\quad\textbf{日}\par\vspace{0.8cm}
+\noindent\textbf{备注：}\par
+\vspace{0.3cm}\small 注：报告内的项目或内容设置，可根据实际课程要求调整和补充。教师批改学生实验报告时间应在学生提交实验报告时间后 10 日内。
+\end{document}
